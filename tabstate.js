@@ -15,7 +15,11 @@ S.last = S.last || {}; S.pages = S.pages || {}; S.order = S.order || [];
 var main = document.getElementById("main"); if(!main) return;
 if("scrollRestoration" in history) history.scrollRestoration = "manual";
 function key(){ return "#" + (location.hash.replace(/^#\/?/, "") || "scripts"); }
-var cur = key(), restoring = 0, mode = "restore", saveT = 0, snapT = 0;
+var cur = key(), restoring = 0, mode = "restore", saveT = 0, snapT = 0; var unloading = 0;
+/* Reload/navigation: Chromium briefly re-lays out the page between beforeunload and pagehide (e.g. kbd font metrics), which moves scrollY;
+   keep the position saved before that instead of recording the shifted one. */
+window.addEventListener("beforeunload", function(){ snap(); persist(); unloading = 1; });
+window.addEventListener("pageshow", function(){ unloading = 0; });
 function persist(){ clearTimeout(saveT); saveT = 0; try { sessionStorage.setItem(SK, JSON.stringify(S)); } catch(e){} }
 function persistSoon(){ if(!saveT) saveT = setTimeout(persist, 250); }
 function page(k){
@@ -36,7 +40,7 @@ function snap(){
   controls().forEach(function(el){ var ty = (el.type || "").toLowerCase(); c[el.id] = (ty === "checkbox" || ty === "radio") ? (el.checked ? 1 : 0) : el.value; });
   chipGroups().forEach(function(g){ var bs = g.querySelectorAll("button"), on = -1; for(var i = 0; i < bs.length; i++) if(bs[i].classList.contains("on")) on = i; if(on >= 0) c["chips:" + g.id] = on; });
   p.c = c; var ds = dets(); if(ds.length) p.d = ds.map(function(d){ return d.open ? 1 : 0; });
-  if(!restoring) p.y = Math.round(window.scrollY);
+  if(!restoring && !unloading) p.y = Math.round(window.scrollY);
   persistSoon();
 }
 function snapSoon(){ if(!snapT) snapT = setTimeout(snap, 0); }
@@ -108,7 +112,7 @@ document.addEventListener("click", function(e){
   } else mode = a.closest(".crumbs") ? "restore" : "top";
 }, true);
 window.addEventListener("hashchange", function(){ var how = mode; mode = "restore"; arrive(how); });
-window.addEventListener("scroll", function(){ if(restoring) return; var p = S.pages[cur] || page(cur); p.y = Math.round(window.scrollY); persistSoon(); }, {passive: true});
+window.addEventListener("scroll", function(){ if(restoring || unloading) return; var p = S.pages[cur] || page(cur); p.y = Math.round(window.scrollY); persistSoon(); }, {passive: true});
 main.addEventListener("input", snapSoon, true); main.addEventListener("change", snapSoon, true);
 main.addEventListener("click", snapSoon); document.addEventListener("toggle", function(e){ if(main.contains(e.target)) snapSoon(); }, true);
 window.addEventListener("pagehide", function(){ snap(); persist(); });
